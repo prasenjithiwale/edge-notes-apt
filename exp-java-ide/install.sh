@@ -49,6 +49,7 @@ else
   mkdir -p "$OPT/$version"
   tar -xzf "$tmp/$file" -C "$OPT/$version" --strip-components=1
 fi
+echo "$version" > "$OPT/$version/VERSION"
 ln -sfn "$OPT/$version" "$OPT/current"
 
 # Keep the current and the previous version.
@@ -58,12 +59,34 @@ for dir in "${old[@]}"; do rm -rf "${OPT:?}/$dir"; done
 mkdir -p "$(dirname "$BIN")"
 cat > "$BIN" <<'LAUNCHER'
 #!/usr/bin/env bash
-# exp-java-ide launcher: keeps a log of each run for bug reports.
+# exp-java-ide launcher: logs every run (all output, how it ended) for bug reports.
+# The last three runs: ide.log (newest), ide.log.1, ide.log.2.
 state="${XDG_STATE_HOME:-$HOME/.local/state}/exp-java-ide"
+app="$HOME/.local/opt/exp-java-ide/current"
 mkdir -p "$state"
-[[ -f "$state/ide.log" ]] && mv -f "$state/ide.log" "$state/ide.log.1"
-export RUST_LOG="${RUST_LOG:-info}"
-exec "$HOME/.local/opt/exp-java-ide/current/java-ide" "$@" 2> >(tee -a "$state/ide.log" >&2)
+log="$state/ide.log"
+[[ -f "$log.1" ]] && mv -f "$log.1" "$log.2"
+[[ -f "$log" ]] && mv -f "$log" "$log.1"
+export RUST_LOG="${RUST_LOG:-info}" RUST_BACKTRACE="${RUST_BACKTRACE:-1}"
+{
+  echo "=== $(date '+%F %T %z') exp-java-ide $(cat "$app/VERSION" 2>/dev/null) args: $*"
+  echo "system: $(uname -srm); $(. /etc/os-release 2>/dev/null && echo "$PRETTY_NAME")"
+  echo "session: ${XDG_SESSION_TYPE:-?} DISPLAY=${DISPLAY:-} WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-} desktop=${XDG_CURRENT_DESKTOP:-?}"
+  command -v lspci >/dev/null && lspci 2>/dev/null | grep -iE 'vga|3d|display' | sed 's/^/gpu: /'
+  echo "java on PATH: $(command -v java || echo none); JAVA_HOME=${JAVA_HOME:-}"
+} >> "$log"
+"$app/java-ide" "$@" 2>&1 | tee -a "$log"
+status=${PIPESTATUS[0]}
+if (( status > 128 )); then
+  ended="killed by signal $(kill -l $((status - 128)) 2>/dev/null || echo $((status - 128)))"
+else
+  ended="exit status $status"
+fi
+echo "=== $(date '+%F %T %z') ended: $ended" >> "$log"
+if (( status != 0 )) && command -v notify-send >/dev/null; then
+  notify-send "exp-java-ide stopped ($ended)" "Log: $log" 2>/dev/null || true
+fi
+exit "$status"
 LAUNCHER
 chmod 755 "$BIN"
 
