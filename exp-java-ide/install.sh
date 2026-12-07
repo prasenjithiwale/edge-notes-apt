@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs or updates exp-java-ide for the current user (no sudo):
+# Installs or updates JeDev (command: exp-java-ide) for the current user (no sudo):
 #   curl -fsSL https://prasenjithiwale.github.io/edge-notes-apt/exp-java-ide/install.sh | bash
 # Remove it again:
 #   curl -fsSL https://prasenjithiwale.github.io/edge-notes-apt/exp-java-ide/install.sh | bash -s -- --uninstall
@@ -12,15 +12,20 @@ set -euo pipefail
 BASE="${EXP_JAVA_IDE_BASE:-https://prasenjithiwale.github.io/edge-notes-apt/exp-java-ide}"
 OPT="$HOME/.local/opt/exp-java-ide"
 BIN="$HOME/.local/bin/exp-java-ide"
-DESKTOP="${XDG_DATA_HOME:-$HOME/.local/share}/applications/exp-java-ide.desktop"
+APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+# The windows' Linux app id is `jedev` (ide_ui::APP_ID): the entry must be named after it.
+DESKTOP="$APPS/jedev.desktop"
+OLD_DESKTOP="$APPS/exp-java-ide.desktop"
+ICONS="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/exp-java-ide"
 
 say() { printf '%s\n' "$*"; }
 fail() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
 
 if [[ "${1:-}" == "--uninstall" ]]; then
-  rm -rf "$OPT" "$BIN" "$DESKTOP"
-  say "Removed exp-java-ide. Logs and settings were kept: $STATE, ~/.config and ~/.cache entries named exp-java-ide."
+  rm -rf "$OPT" "$BIN" "$DESKTOP" "$OLD_DESKTOP"
+  rm -f "$ICONS"/*/apps/jedev.png "$ICONS"/scalable/apps/jedev.svg
+  say "Removed JeDev. Logs and settings were kept: $STATE, ~/.config and ~/.cache entries named exp-java-ide."
   exit 0
 fi
 
@@ -39,9 +44,9 @@ version="$(curl -fsSL "$BASE/LATEST?t=$(date +%s)" | tr -d '[:space:]')"
 file="exp-java-ide-${version}-linux-x86_64.tar.gz"
 
 if [[ -x "$OPT/$version/java-ide" ]]; then
-  say "exp-java-ide $version is already installed."
+  say "JeDev $version is already installed."
 else
-  say "Downloading exp-java-ide $version..."
+  say "Downloading JeDev $version..."
   curl -fSL --progress-bar "$BASE/$file" -o "$tmp/$file"
   curl -fsSL "$BASE/SHA256SUMS?t=$(date +%s)" -o "$tmp/SHA256SUMS"
   (cd "$tmp" && grep " $file\$" SHA256SUMS | sha256sum -c --quiet -) \
@@ -59,7 +64,7 @@ for dir in "${old[@]}"; do rm -rf "${OPT:?}/$dir"; done
 mkdir -p "$(dirname "$BIN")"
 cat > "$BIN" <<'LAUNCHER'
 #!/usr/bin/env bash
-# exp-java-ide launcher: logs every run (all output, how it ended) for bug reports.
+# JeDev launcher: logs every run (all output, how it ended) for bug reports.
 # The last three runs: ide.log (newest), ide.log.1, ide.log.2.
 state="${XDG_STATE_HOME:-$HOME/.local/state}/exp-java-ide"
 app="$HOME/.local/opt/exp-java-ide/current"
@@ -69,7 +74,7 @@ log="$state/ide.log"
 [[ -f "$log" ]] && mv -f "$log" "$log.1"
 export RUST_LOG="${RUST_LOG:-info}" RUST_BACKTRACE="${RUST_BACKTRACE:-1}"
 {
-  echo "=== $(date '+%F %T %z') exp-java-ide $(cat "$app/VERSION" 2>/dev/null) args: $*"
+  echo "=== $(date '+%F %T %z') JeDev $(cat "$app/VERSION" 2>/dev/null) args: $*"
   echo "system: $(uname -srm); $(. /etc/os-release 2>/dev/null && echo "$PRETTY_NAME")"
   echo "session: ${XDG_SESSION_TYPE:-?} DISPLAY=${DISPLAY:-} WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-} desktop=${XDG_CURRENT_DESKTOP:-?}"
   command -v lspci >/dev/null && lspci 2>/dev/null | grep -iE 'vga|3d|display' | sed 's/^/gpu: /'
@@ -84,25 +89,40 @@ else
 fi
 echo "=== $(date '+%F %T %z') ended: $ended" >> "$log"
 if (( status != 0 )) && command -v notify-send >/dev/null; then
-  notify-send "exp-java-ide stopped ($ended)" "Log: $log" 2>/dev/null || true
+  notify-send "JeDev stopped ($ended)" "Log: $log" 2>/dev/null || true
 fi
 exit "$status"
 LAUNCHER
 chmod 755 "$BIN"
 
+# The icon (builds from 2026-12-07 on carry it), named after the app id like the menu entry.
+if [[ -d "$OPT/current/icons" ]]; then
+  for dir in "$OPT/current/icons"/*/; do
+    size="$(basename "$dir")"
+    for icon in "$dir"jedev.*; do
+      [[ -f "$icon" ]] && install -D -m 644 "$icon" "$ICONS/$size/apps/$(basename "$icon")"
+    done
+  done
+  command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t "$ICONS" 2>/dev/null || true
+fi
+
 mkdir -p "$(dirname "$DESKTOP")"
+rm -f "$OLD_DESKTOP"
 cat > "$DESKTOP" <<DESKTOPFILE
 [Desktop Entry]
 Type=Application
-Name=exp-java-ide
+Name=JeDev
+GenericName=Java IDE
 Comment=Java IDE (experimental build)
+StartupWMClass=jedev
+Icon=jedev
 Exec=$BIN %f
 Terminal=false
 Categories=Development;IDE;
 DESKTOPFILE
 command -v update-desktop-database >/dev/null && update-desktop-database -q "$(dirname "$DESKTOP")" || true
 
-say "Installed exp-java-ide $version."
+say "Installed JeDev $version."
 say "  Start:   exp-java-ide /path/to/project   (or from the app menu)"
 say "  Update:  run this installer again"
 say "  Log:     $STATE/ide.log"
